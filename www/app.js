@@ -111,10 +111,12 @@
     for (const raw of text.replace(/\r/g, '').split('\n')) {
       const line = raw.trim(); if (!line) continue;
       if (line.startsWith('#EXTINF')) {
-        const c = line.lastIndexOf(',');
+        // A vírgula do título é a primeira FORA de aspas (nomes como "Canal X, HD" têm vírgula)
+        let c = -1, q = false;
+        for (let i = 8; i < line.length; i++) { const ch = line[i]; if (ch === '"') q = !q; else if (ch === ',' && !q) { c = i; break; } }
         cur = { name: (c >= 0 ? line.slice(c + 1).trim() : '') || attr(line, 'tvg-name') || 'Sem nome', logo: attr(line, 'tvg-logo'), group: attr(line, 'group-title') || 'Outros' };
       } else if (line.startsWith('#EXTGRP:') && cur) cur.group = line.slice(8).trim() || cur.group;
-      else if (!line.startsWith('#')) { const e = cur || { name: line.split('/').pop() || 'Canal', logo: '', group: 'Outros' }; e.url = line; out.push(e); cur = null; }
+      else if (!line.startsWith('#') && /^[a-z][a-z0-9+.-]*:\/\//i.test(line)) { const e = cur || { name: line.split('/').pop() || 'Canal', logo: '', group: 'Outros' }; e.url = line; out.push(e); cur = null; }
     }
     return out;
   }
