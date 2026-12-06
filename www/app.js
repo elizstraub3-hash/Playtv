@@ -16,6 +16,8 @@
     return (String(name).replace(/[^\p{L}\p{N} ]/gu, ' ').split(' ').filter(Boolean).slice(0, 2).map((w) => w[0]).join('') || 'TV').toUpperCase();
   }
   const fmtTime = (s) => { s = Math.floor(s); const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(x).padStart(2, '0'); };
+  // texto para busca: sem acento, minúsculo e sempre string (alguns servidores mandam nome vazio ou número)
+  const norm = (v) => String(v ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
   const isAdult = (s) => /(adult|xxx|\+18|18\+|adulto|porn|er[oó]tic)/i.test(s || '');
   // App instalado (Android via Capacitor ou Windows via Electron): sem bloqueio de http:// e CORS
   const IS_APP = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()) || /Electron/i.test(navigator.userAgent);
@@ -238,6 +240,8 @@ ${GTV}TearsOfSteel.mp4
         const seen = new Map();
         for (const it of pl.data[kind] || []) {
           const catName = names[it.cat] || it.cat || 'Outros';
+          it.name = String(it.name ?? '').trim() || 'Sem nome';
+          it._q = norm(it.name);
           if (hide && (isAdult(catName) || isAdult(it.name))) continue;
           it.kind = kind; it.src = pl.id; it.key = `${kind}:${pl.id}:${it.id}`; it.catKey = pl.id + '|' + it.cat; it.catName = catName;
           if (S.byKey.has(it.key)) continue;
@@ -429,7 +433,7 @@ ${GTV}TearsOfSteel.mp4
     let tm;
     $('#liveFilter').addEventListener('input', (e) => {
       clearTimeout(tm);
-      tm = setTimeout(() => { const q = e.target.value.trim().toLowerCase(); list = q ? base.filter((c) => c.name.toLowerCase().includes(q)) : base; ctx = regCtx(list); draw(true); }, 160);
+      tm = setTimeout(() => { const q = e.target.value.trim().toLowerCase(); list = q ? base.filter((c) => (c._q || norm(c.name)).includes(norm(q))) : base; ctx = regCtx(list); draw(true); }, 160);
     });
   }
 
@@ -470,16 +474,21 @@ ${GTV}TearsOfSteel.mp4
   }
   function mountSearch() {
     const q = $('#q'), out = $('#results');
+    q.value = S.lastQ || '';
     q.focus();
     let tm;
     const run = () => {
-      const s = q.value.trim().toLowerCase();
-      if (s.length < 2) { out.innerHTML = '<div class="empty"><p>Digite pelo menos 2 letras.</p></div>'; return; }
-      const f = (k) => S.items[k].filter((x) => x.name.toLowerCase().includes(s)).slice(0, 40);
-      const html = row('Canais', f('live'), 'chan') + row('Filmes', f('movie'), 'poster') + row('Séries', f('series'), 'poster');
-      out.innerHTML = html || '<div class="empty"><p>Nada encontrado.</p></div>';
+      S.lastQ = q.value;
+      const words = norm(q.value).split(/\s+/).filter(Boolean);
+      if (!words.join('').length || norm(q.value).length < 2) { out.innerHTML = '<div class="empty"><p>Digite pelo menos 2 letras.</p></div>'; return; }
+      const f = (k) => S.items[k].filter((x) => { const t = x._q || norm(x.name); return words.every((w) => t.includes(w)); });
+      const lv = f('live'), mv = f('movie'), sr = f('series');
+      const sec = (t, list) => list.length ? `<section class="row"><div class="row-head"><h3>${esc(t)} (${list.length})</h3></div><div class="grid">${list.slice(0, 60).map(cardPoster).join('')}</div></section>` : '';
+      const html = row(`Canais (${lv.length})`, lv.slice(0, 60), 'chan') + sec('Filmes', mv) + sec('Séries', sr);
+      out.innerHTML = html || '<div class="empty"><p>Nada encontrado. Confira a escrita ou tente só uma palavra.</p></div>';
     };
-    q.addEventListener('input', () => { clearTimeout(tm); tm = setTimeout(run, 200); });
+    q.addEventListener('input', () => { clearTimeout(tm); tm = setTimeout(run, 250); });
+    q.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); clearTimeout(tm); run(); q.blur(); } });
     run();
   }
 
