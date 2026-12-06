@@ -2,7 +2,7 @@
    Não fornece conteúdo: reproduz playlists M3U, logins Xtream e links do próprio usuário. */
 (() => {
   'use strict';
-  const VERSION = '2.0.0';
+  const VERSION = '2.1.0';
 
   // ================= Utilidades =================
   const $ = (s, r = document) => r.querySelector(s);
@@ -35,6 +35,7 @@
     gear: '<circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
     search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/>',
     play: '<path d="M7 4.5v15l12.5-7.5z"/>',
+    heart: '<path d="M12 20.5s-7.5-4.6-9.3-9.2C1.4 8 3.4 4.5 7 4.5c2.1 0 3.6 1.2 5 3 1.4-1.8 2.9-3 5-3 3.6 0 5.6 3.5 4.3 6.8-1.8 4.6-9.3 9.2-9.3 9.2z"/>',
     plus: '<path d="M12 5v14M5 12h14"/>',
     check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
     star: '<path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9z"/>',
@@ -82,7 +83,7 @@
     profiles: [],
     profileId: null,
     settings: { hideAdult: false, pin: '', deviceId: '' },
-    P: { favs: [], later: [], progress: {} },   // dados do perfil ativo
+    P: { favs: [], later: [], likes: [], progress: {} },   // dados do perfil ativo
     items: { live: [], movie: [], series: [] },
     cats: { live: [], movie: [], series: [] },
     byKey: new Map(),
@@ -261,6 +262,62 @@ ${GTV}TearsOfSteel.mp4
     }
   }
 
+  // ================= Gostei e parecidos =================
+  const STOP = new Set(['the', 'and', 'dos', 'das', 'com', 'para', 'uma', 'filme', 'dublado', 'legendado', 'temporada', 'serie', 'part', 'parte']);
+  const words = (t) => norm(t).replace(/\(\d{4}\)|\[[^\]]*\]/g, ' ').split(/[^a-z0-9]+/).filter((w) => w.length > 2 && !STOP.has(w) && !/^\d+$/.test(w));
+  const genres = (it) => norm(it.genre || '').split(/\s*[,/|]\s*/).filter(Boolean);
+  function similar(it, n = 24, skip = new Set()) {
+    const w = new Set(words(it.name)), g = genres(it), y = +it.year || 0;
+    const out = [];
+    for (const x of S.items[it.kind] || []) {
+      if (x.key === it.key || skip.has(x.key)) continue;
+      let sc = 0;
+      if (x.catKey === it.catKey) sc += 5;
+      if (g.length) { const xg = genres(x); sc += 2 * xg.filter((q) => g.includes(q)).length; }
+      if (w.size) { const xw = words(x.name); sc += 3 * xw.filter((q) => w.has(q)).length; }
+      if (y && +x.year && Math.abs(+x.year - y) <= 3) sc += 1;
+      if (sc <= 0) continue;
+      sc += (+x.rating || 0) / 10 + (x.logo ? 0.3 : 0);
+      out.push([sc, x]);
+    }
+    return out.sort((a, b) => b[0] - a[0]).slice(0, n).map((e) => e[1]);
+  }
+  function forYou(n = 24) {
+    const liked = S.P.likes.map((k) => S.byKey.get(k)).filter(Boolean).slice(0, 6);
+    const skip = new Set([...S.P.likes, ...Object.keys(S.P.progress)]);
+    const seen = new Set(), out = [];
+    for (const it of liked) for (const x of similar(it, 10, skip)) if (!seen.has(x.key)) { seen.add(x.key); out.push(x); }
+    return out.slice(0, n);
+  }
+  const isLiked = (key) => S.P.likes.includes(key);
+  async function toggleLike(key) {
+    const i = S.P.likes.indexOf(key);
+    i >= 0 ? S.P.likes.splice(i, 1) : S.P.likes.unshift(key);
+    await saveP();
+    return S.P.likes.includes(key);
+  }
+  const likeBtn = (key, id) => `<button class="btn like${isLiked(key) ? ' on' : ''}" id="${id}">${ico('heart', isLiked(key))} ${isLiked(key) ? 'Gostei' : 'Gostei?'}</button>`;
+  function bindLike(id, key) {
+    const b = $('#' + id); if (!b) return;
+    b.addEventListener('click', async () => {
+      const on = await toggleLike(key);
+      b.classList.toggle('on', on);
+      b.innerHTML = `${ico('heart', on)} ${on ? 'Gostei' : 'Gostei?'}`;
+    });
+  }
+  // Tela depois de terminar um filme
+  function viewAfter(key) {
+    const it = S.byKey.get(key);
+    if (!it) return header('Sugestões', { back: 1 }) + '<div class="empty"><p>Título não encontrado.</p></div>';
+    const list = similar(it, 30);
+    return header('Você terminou de assistir', { back: 1 }) + `<div class="after">
+        <div class="poster-sm">${img(it.logo, it.name)}</div>
+        <div><h2>${esc(it.name)}</h2><p>Gostou deste ${it.kind === 'movie' ? 'filme' : 'título'}?</p>${likeBtn(key, 'aLike')}</div>
+      </div>
+      <h2 class="section-title">Filmes parecidos que você pode gostar</h2>
+      ${list.length ? `<div class="grid">${list.map(cardPoster).join('')}</div>` : '<div class="empty"><p>Ainda não encontramos parecidos na sua playlist.</p></div>'}`;
+  }
+
   // ================= Componentes =================
   function regCtx(list) { const id = uid(); S.ctx[id] = list; return id; }
   const detailHref = (it) => `#/detail/${enc(it.key)}`;
@@ -322,6 +379,8 @@ ${GTV}TearsOfSteel.mp4
       body += hero(featured);
       if (t === 'all') {
         body += row('Continuar assistindo', continueList(), 'continue');
+        body += row('♥ Que você curtiu', S.P.likes.map((k) => S.byKey.get(k)).filter((x) => x && x.kind !== 'live'), 'poster');
+        body += row('Recomendados para você', forYou(), 'poster');
         body += row('Canais favoritos', S.P.favs.map((k) => S.byKey.get(k)).filter((x) => x && x.kind === 'live'), 'chan', '#/live/__fav');
         for (const c of S.cats.live.slice(0, 3)) body += row(c.name, S.byCat.get(c.key), 'chan', `#/live/${enc(c.key)}`);
         body += row('Filmes adicionados recentemente', recent('movie'), 'poster', '#/movies');
@@ -518,10 +577,12 @@ ${GTV}TearsOfSteel.mp4
         <button class="btn primary" id="dPlay">${ico('play', 1)} ${prog ? 'Continuar' : 'Assistir agora'}</button>
         <a class="btn hidden" id="dTrailer" target="_blank" rel="noopener">${ico('film')} Trailer</a>
         <button class="btn" id="dLater">${ico(inLater ? 'check' : 'plus')} ${inLater ? 'Na sua lista' : 'Assistir depois'}</button>
+        ${likeBtn(key, 'dLike')}
       </div>
       <p class="detail-plot" id="dPlot">${esc(it.plot || '')}</p>
       <div class="detail-extra" id="dExtra"></div>
-      <div id="dEps">${it.kind === 'series' ? '<div class="loading"><div class="spinner"></div></div>' : ''}</div>`;
+      <div id="dEps">${it.kind === 'series' ? '<div class="loading"><div class="spinner"></div></div>' : ''}</div>
+      <div id="dSimilar"></div>`;
   }
   async function mountDetail(key) {
     const it = S.byKey.get(key); if (!it) return;
@@ -532,8 +593,12 @@ ${GTV}TearsOfSteel.mp4
       const on = S.P.later.includes(key);
       $('#dLater').innerHTML = `${ico(on ? 'check' : 'plus')} ${on ? 'Na sua lista' : 'Assistir depois'}`;
     });
+    bindLike('dLike', key);
+    const sim = similar(it, 24);
+    if (sim.length) $('#dSimilar').innerHTML = row(it.kind === 'movie' ? 'Filmes parecidos' : 'Séries parecidas', sim, 'poster');
     const info = await getInfo(it);
     if (location.hash !== `#/detail/${enc(key)}`) return; // usuário já saiu da tela
+    if (info.genre && !it.genre) { it.genre = info.genre; const s2 = similar(it, 24); if (s2.length) $('#dSimilar').innerHTML = row(it.kind === 'movie' ? 'Filmes parecidos' : 'Séries parecidas', s2, 'poster'); }
     $('#dMeta').innerHTML = metaLine(it, info);
     if (info.plot) $('#dPlot').textContent = info.plot;
     if (info.backdrop) $('#dBg').src = info.backdrop;
@@ -732,6 +797,7 @@ ${GTV}TearsOfSteel.mp4
       case 'cat': html = viewCat(args[0]); mount = () => mountGrid(S.byCat.get(args[0]) || []); break;
       case 'search': html = viewSearch(); mount = mountSearch; break;
       case 'later': html = viewLater(); break;
+      case 'after': html = viewAfter(args.join('/')); mount = () => bindLike('aLike', args.join('/')); break;
       case 'detail': html = viewDetail(args.join('/')); mount = () => mountDetail(args.join('/')); break;
       case 'playlists': html = viewPlaylists(); mount = mountPlaylists; break;
       case 'settings': html = viewSettings(); mount = mountSettings; break;
@@ -740,7 +806,7 @@ ${GTV}TearsOfSteel.mp4
     view.innerHTML = html;
     if (mount) mount();
     // Destaque no menu e barra
-    const active = name === 'cat' || name === 'detail' ? '' : name || 'home';
+    const active = name === 'cat' || name === 'detail' || name === 'after' ? '' : name || 'home';
     $$('#drawerNav a').forEach((a) => a.classList.toggle('active', a.dataset.nav === active));
     $$('#bottomNav [data-nav]').forEach((a) => a.classList.toggle('on', a.dataset.nav === (active || 'home')));
   }
@@ -827,7 +893,7 @@ ${GTV}TearsOfSteel.mp4
   });
   async function switchProfile(id) {
     S.profileId = id;
-    S.P = Object.assign({ favs: [], later: [], progress: {} }, await DB.get('p:' + id));
+    S.P = Object.assign({ favs: [], later: [], likes: [], progress: {} }, await DB.get('p:' + id));
     await saveProfiles(); paintProfile();
   }
 
@@ -865,6 +931,7 @@ ${GTV}TearsOfSteel.mp4
     cur = null;
     if (!fromPop && history.state && history.state.player) history.back();
     else render();
+    afterWatch();
   }
   window.addEventListener('popstate', () => { if (!player.classList.contains('hidden')) closePlayer(true); });
 
@@ -894,6 +961,7 @@ ${GTV}TearsOfSteel.mp4
     }
     cur = null;
     render();
+    afterWatch();
   }
 
   function start(c) {
@@ -927,7 +995,16 @@ ${GTV}TearsOfSteel.mp4
   video.addEventListener('error', () => { if (!hls && !mts && cur) playError(); });
   video.addEventListener('playing', () => pMsg(''));
   video.addEventListener('timeupdate', () => saveProgress(false));
-  video.addEventListener('ended', () => { saveProgress(true); if (cur && cur.kind === 'episode' && cur.eps[cur.epIndex + 1]) nextEpisode(); });
+  video.addEventListener('ended', () => {
+    saveProgress(true);
+    if (cur && cur.kind === 'episode' && cur.eps[cur.epIndex + 1]) nextEpisode();
+    else if (cur && cur.kind === 'movie') closePlayer();
+  });
+  // depois que um filme termina, abre a tela de sugestões
+  function afterWatch() {
+    const k = S.justDone; S.justDone = null;
+    if (k) setTimeout(() => { location.hash = '#/after/' + enc(k); }, 350);
+  }
 
   function paintActions() {
     const a = $('#pActions'); const c = cur;
@@ -994,6 +1071,7 @@ ${GTV}TearsOfSteel.mp4
     if (!d || !isFinite(d) || t < 15) return;
     const key = cur.item.key;
     if (t / d > 0.94) {
+      if (cur.kind === 'movie') S.justDone = key;
       // terminou: em séries, aponta para o próximo episódio
       const nx = cur.kind === 'episode' && cur.eps[cur.epIndex + 1];
       if (nx) S.P.progress[key] = { t: 1, d: 100, ts: now, ep: { url: nx.url, season: nx.season, num: nx.num, title: nx.title, logo: nx.logo } };
@@ -1076,7 +1154,7 @@ ${GTV}TearsOfSteel.mp4
     const pr = await DB.get('profiles');
     S.profiles = pr && pr.list && pr.list.length ? pr.list : [{ id: 'main', name: 'Meu perfil', color: COLORS[0] }];
     S.profileId = pr && pr.active && S.profiles.some((p) => p.id === pr.active) ? pr.active : S.profiles[0].id;
-    S.P = Object.assign({ favs: [], later: [], progress: {} }, await DB.get('p:' + S.profileId));
+    S.P = Object.assign({ favs: [], later: [], likes: [], progress: {} }, await DB.get('p:' + S.profileId));
     S.playlists = (await DB.get('playlists')) || [];
     rebuild();
     buildChrome();

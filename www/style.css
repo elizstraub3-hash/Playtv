@@ -353,3 +353,13 @@ dialog::backdrop { background: rgba(0, 0, 0, .7); }
 @media (min-width: 1400px) {
   .card.poster { width: 180px; }
 }
+
+/* Gostei e sugestões */
+.btn.like.on { color: #ff4d7a; border-color: rgba(255,77,122,.5); background: rgba(255,77,122,.12); }
+.btn.like .ico { transition: transform .2s; }
+.btn.like.on .ico { transform: scale(1.12); }
+.after { display: flex; gap: 16px; align-items: center; padding: 6px 18px 18px; }
+.after .poster-sm { width: 96px; flex: none; aspect-ratio: 2/3; border-radius: 12px; overflow: hidden; background: #1c1236; }
+.after .poster-sm img, .after .poster-sm .ph { width: 100%; height: 100%; object-fit: cover; display: grid; place-items: center; }
+.after h2 { margin: 0 0 4px; font-size: 19px; }
+.after p { margin: 0 0 10px; color: var(--muted); }
